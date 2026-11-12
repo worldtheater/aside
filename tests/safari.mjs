@@ -49,6 +49,14 @@ const noStorage = {
 };
 const session = {};
 const checkedOrigins = [];
+const microsoftOrigin = "https://edge.microsoft.com/*";
+const siteOrigin = "https://example.com";
+const sitePattern = siteOrigin + "/*";
+// Granting one site in Safari leaves permissions for other websites set to Ask.
+const ungrantedOrigins = new Set([
+  ...manifest.optional_host_permissions,
+  sitePattern,
+]);
 globalThis.location = { href: origin + "_generated_background_page.html" };
 Object.defineProperty(globalThis, "navigator", {
   value: { language: "en-US", userAgent: "Version/26.0 Safari/625.1" },
@@ -63,6 +71,7 @@ globalThis.chrome = {
   runtime: {
     id,
     getURL: (path) => origin + path.replace(/^\//, ""),
+    getManifest: () => manifest,
     onMessage: event(),
     onConnect: event(),
     onInstalled: event(),
@@ -89,6 +98,7 @@ globalThis.chrome = {
   },
   scripting: { getRegisteredContentScripts: async () => [] },
   permissions: {
+    onAdded: event(),
     contains: async ({ origins }) => {
       for (const pattern of origins) {
         assert.equal(
@@ -98,7 +108,7 @@ globalThis.chrome = {
         );
         checkedOrigins.push(pattern);
       }
-      return true;
+      return origins.every((origin) => !ungrantedOrigins.has(origin));
     },
   },
   contextMenus: {
@@ -114,6 +124,115 @@ const handler = [...chrome.runtime.onMessage.listeners][0];
 const sender = { id, url: origin + "index.html" };
 const send = (message, from = sender) =>
   new Promise((resolve) => handler(message, from, resolve));
+
+// Reopen from the page after cancellation, then resume even if Safari dismisses
+// the toolbar popover when presenting the native permission prompt.
+const page = {
+  id: 10,
+  windowId: 20,
+  active: true,
+  url: siteOrigin + "/",
+};
+const pageSender = { id, tab: page, url: page.url, frameId: 0 };
+const defaultPopup = origin + "popup.html";
+let popupUrl = origin + "page-permission.html?feature=translation#stale";
+const pagePermissions = {
+  translation: {
+    origins: [microsoftOrigin],
+    opens: 0,
+  },
+  lights: {
+    origins: [sitePattern],
+    opens: 0,
+  },
+};
+let keepAliveCount = 0;
+chrome.tabs.get = async () => page;
+chrome.action = {
+  getPopup: async () => popupUrl,
+  setPopup: async ({ tabId, popup }) => {
+    assert.equal(tabId, page.id);
+    popupUrl = new URL(popup, origin).href;
+  },
+  openPopup: async ({ windowId }) => {
+    assert.equal(windowId, page.windowId);
+    const url = new URL(popupUrl);
+    assert.equal(url.pathname, "/page-permission.html");
+    const feature = url.searchParams.get("feature");
+    assert(Object.hasOwn(pagePermissions, feature));
+    assert.equal(
+      url.searchParams.get("site"),
+      feature === "lights" ? siteOrigin : null,
+    );
+    const permission = pagePermissions[feature];
+    const port = {
+      name: url.hash,
+      sender: { id, url: popupUrl },
+      postMessage: (message) => {
+        assert.deepEqual(message, { type: "keep-alive" });
+        keepAliveCount++;
+      },
+      disconnect() {},
+      onMessage: event(),
+      onDisconnect: event(),
+    };
+    await chrome.runtime.onConnect.fire(port);
+    await port.onMessage.fire("keep-alive");
+    if (++permission.opens === 1) await port.onMessage.fire(false);
+    else {
+      await port.onMessage.fire("requesting");
+      await port.onMessage.fire("keep-alive");
+      await port.onDisconnect.fire();
+      for (const origin of permission.origins) ungrantedOrigins.delete(origin);
+      await chrome.permissions.onAdded.fire({ origins: permission.origins });
+    }
+  },
+};
+ungrantedOrigins.add(microsoftOrigin);
+for (const granted of [false, true, true]) {
+  assert.deepEqual(await send({ type: "translation.authorize" }, pageSender), {
+    ok: true,
+    value: granted,
+  });
+  assert.equal(popupUrl, defaultPopup);
+}
+assert.equal(pagePermissions.translation.opens, 2);
+assert.equal(keepAliveCount, 3);
+
+const hostname = new URL(page.url).hostname;
+const toggleLights = (lights) =>
+  send({ type: "website.update", patch: { lights } }, pageSender);
+assert.equal((await toggleLights("on")).error, "cancelled");
+assert.equal(
+  (await send({ type: "snapshot" })).value.website.sites[hostname],
+  undefined,
+);
+assert.equal(popupUrl, defaultPopup);
+for (const lights of ["on", "system", "off"]) {
+  const response = await toggleLights(lights);
+  assert.equal(response.ok, true, JSON.stringify(response));
+  assert.equal(response.value.sites[hostname]?.lights ?? "off", lights);
+  assert.equal(popupUrl, defaultPopup);
+}
+assert.equal(pagePermissions.lights.opens, 2);
+assert.equal(
+  (
+    await send({
+      type: "website.update",
+      tabId: page.id,
+      patch: { lights: "on" },
+    })
+  ).value.sites[hostname].lights,
+  "on",
+  "The regular toolbar popup can also switch on dark mode with this site's grant",
+);
+assert.equal(
+  checkedOrigins.some((origin) =>
+    manifest.optional_host_permissions.includes(origin),
+  ),
+  false,
+);
+
 for (const type of [
   "sync.status",
   "sync.connect",

@@ -4,10 +4,10 @@ registerAppleTranslation();
 import {
   supportsConfigurationSync,
   hostPermissionPattern,
-  isFirefox,
+  isSafari,
   requiresDirectPermissionRequest,
-  canOpenFirefoxActionPopup,
-  WEBSITE_RESOURCE_ORIGINS,
+  canOpenPermissionPopup,
+  websiteResourcePermissions,
 } from "./browser.js";
 import {
   translationEngine,
@@ -243,19 +243,22 @@ async function openSettings(tabId: number | undefined, route = "home") {
 async function authorizePagePermission(
   tab: chrome.tabs.Tab,
   feature: "translation" | "lights",
+  pageUrl = "",
 ) {
-  const permissions = {
-    origins:
-      feature === "lights" ? WEBSITE_RESOURCE_ORIGINS : [MICROSOFT_ORIGIN],
-  };
+  const permissions =
+    feature === "lights"
+      ? websiteResourcePermissions(pageUrl)
+      : { origins: [MICROSOFT_ORIGIN] };
   // Chromium forwards the click activation with the message.
   if (!requiresDirectPermissionRequest)
     return chrome.permissions.request(permissions);
   if (await chrome.permissions.contains(permissions)) return true;
   const url = new URL(chrome.runtime.getURL("page-permission.html"));
   url.searchParams.set("feature", feature);
-  if (await canOpenFirefoxActionPopup())
-    return authorizeFromFirefoxPopup(tab, url, permissions);
+  if (isSafari && feature === "lights")
+    url.searchParams.set("site", new URL(pageUrl).origin);
+  if (await canOpenPermissionPopup())
+    return authorizeFromPopup(tab, url, permissions);
   const permissionTab = await chrome.tabs.create({
     url: url.href,
     openerTabId: tab.id,
@@ -271,21 +274,25 @@ async function authorizePagePermission(
     void chrome.tabs.get(id).catch(() => closed(id));
   });
 }
-let firefoxAuthorization: { url: string; result: Promise<boolean> } | undefined;
-function authorizeFromFirefoxPopup(
+let popupAuthorization: { url: string; result: Promise<boolean> } | undefined;
+function authorizeFromPopup(
   tab: chrome.tabs.Tab,
   url: URL,
   permissions: chrome.permissions.Permissions,
 ) {
-  if (firefoxAuthorization)
-    return firefoxAuthorization.url === url.href
-      ? firefoxAuthorization.result
+  if (popupAuthorization)
+    return popupAuthorization.url === url.href
+      ? popupAuthorization.result
       : false;
   const tabId = tab.id!;
   const popup = new URL(url);
   popup.hash = crypto.randomUUID();
   const result = (async () => {
     const original = await chrome.action.getPopup({ tabId });
+    const restorePopup =
+      original && new URL(original, url).pathname === url.pathname
+        ? (chrome.runtime.getManifest().action?.default_popup ?? "")
+        : original;
     await chrome.action.setPopup({ tabId, popup: popup.href });
     try {
       if (!(await chrome.tabs.get(tabId)).active) return false;
@@ -294,11 +301,13 @@ function authorizeFromFirefoxPopup(
         const permissionResponseTimeoutMs = 60000;
         let settled = false;
         let timeout = setTimeout(() => finish(false), popupLoadTimeoutMs);
+        let permissionPort: chrome.runtime.Port | undefined;
         function cleanUp() {
           settled = true;
           clearTimeout(timeout);
           chrome.runtime.onConnect.removeListener(connect);
           chrome.permissions.onAdded.removeListener(granted);
+          permissionPort?.disconnect();
         }
         function finish(value: boolean) {
           if (settled) return;
@@ -320,12 +329,20 @@ function authorizeFromFirefoxPopup(
             return;
           clearTimeout(timeout);
           chrome.runtime.onConnect.removeListener(connect);
+          permissionPort = port;
           let requested = false;
           port.onMessage.addListener((message) => {
+            if (settled) return;
             if (typeof message === "boolean") finish(message);
-            else requested = message === "requesting";
+            else if (message === "keep-alive" && isSafari) {
+              // WebKit counts messages sent by the background as activity.
+              port.postMessage({ type: "keep-alive" });
+            } else if (message === "requesting" || message === "idle") {
+              requested = message === "requesting";
+            }
           });
           port.onDisconnect.addListener(() => {
+            permissionPort = undefined;
             if (settled) return;
             if (!requested) finish(false);
             // The browser prompt can outlive the toolbar popup.
@@ -345,12 +362,14 @@ function authorizeFromFirefoxPopup(
       });
     } finally {
       // A closed tab discards its override automatically.
-      await chrome.action.setPopup({ tabId, popup: original }).catch(() => {});
+      await chrome.action
+        .setPopup({ tabId, popup: restorePopup })
+        .catch(() => {});
     }
   })().finally(() => {
-    firefoxAuthorization = undefined;
+    popupAuthorization = undefined;
   });
-  firefoxAuthorization = { url: url.href, result };
+  popupAuthorization = { url: url.href, result };
   return result;
 }
 function assertTrusted(sender: chrome.runtime.MessageSender) {
@@ -566,7 +585,8 @@ chrome.runtime.onMessage.addListener(
       }
       if (message.type === "website.update") {
         const fromPage = !trusted(sender);
-        const pageUrl = fromPage ? lightsWebsite(sender) : undefined;
+        let pageUrl = fromPage ? lightsWebsite(sender) : "";
+        const tabId = fromPage ? sender.tab?.id : message.tabId;
         if (fromPage) {
           // The floating control can change only its own top-level site's lights.
           if (
@@ -579,12 +599,12 @@ chrome.runtime.onMessage.addListener(
             throw new ModelError("notAllowed");
         }
         if (["on", "system"].includes(message.patch?.lights as string)) {
-          const permissions = { origins: WEBSITE_RESOURCE_ORIGINS };
-          if (fromPage && isFirefox) {
+          if (fromPage && requiresDirectPermissionRequest) {
             const generation = resetGeneration;
             const granted = await authorizePagePermission(
               sender.tab!,
               "lights",
+              pageUrl,
             );
             const tab = await chrome.tabs
               .get(sender.tab!.id!)
@@ -597,6 +617,11 @@ chrome.runtime.onMessage.addListener(
               throw new ModelError("cancelled");
           } else {
             // The toolbar popup acquires the permission itself on Safari/Firefox.
+            if (isSafari) {
+              if (tabId === undefined) throw new ModelError("invalidInput");
+              pageUrl = (await chrome.tabs.get(tabId)).url ?? "";
+            }
+            const permissions = websiteResourcePermissions(pageUrl);
             const granted = requiresDirectPermissionRequest
               ? await chrome.permissions.contains(permissions)
               : await chrome.permissions.request(permissions);
@@ -615,12 +640,11 @@ chrome.runtime.onMessage.addListener(
           message.patch === null ||
           Object.hasOwn(message.patch, "lights") ||
           Object.hasOwn(message.patch, "enhance");
-        const tabId = fromPage ? sender.tab?.id : message.tabId;
         let hostname: string | undefined;
         if (lightsChanged) {
           if (tabId === undefined) throw new ModelError("invalidInput");
           hostname = websiteHostname(
-            pageUrl ?? (await chrome.tabs.get(tabId)).url ?? "",
+            pageUrl || ((await chrome.tabs.get(tabId)).url ?? ""),
           );
         }
         const website = await mutate((data) => {

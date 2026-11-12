@@ -3,7 +3,7 @@ import {
   translationEngine,
   usesModel,
 } from "./translation-engine.js";
-import { isFirefox, requiresDirectPermissionRequest } from "./browser.js";
+import { requiresDirectPermissionRequest } from "./browser.js";
 import {
   detectNativeLanguage,
   NativeTranslationSession,
@@ -1679,8 +1679,7 @@ async function initializePagework() {
       action()?.kind === "translate" ? originalContext : undefined;
     const microsoft = translationEngine(chosen) === "microsoft";
     const authorizeDirectly =
-      microsoft &&
-      (isFirefox || (fromControl && !requiresDirectPermissionRequest));
+      microsoft && (fromControl || requiresDirectPermissionRequest);
     showResult(!authorizeDirectly, integrated);
     const download = nativeNotice.track();
     const draft = new Map<string, string>();

@@ -11,7 +11,8 @@ export const supportsConfigurationSync = !isSafari;
 export const supportsNativeLanguagePacks = !isFirefox;
 export const usesPrivateSettingsStore = isFirefox || isSafari;
 export const requiresDirectPermissionRequest = isFirefox || isSafari;
-export async function canOpenFirefoxActionPopup(): Promise<boolean> {
+export async function canOpenPermissionPopup(): Promise<boolean> {
+  if (isSafari) return typeof chrome.action.openPopup === "function";
   if (!isFirefox) return false;
   const runtime = chrome.runtime as typeof chrome.runtime & {
     getBrowserInfo(): Promise<{ version: string }>;
@@ -38,7 +39,16 @@ export const SYNC_ACCOUNT_NAME = isSafari
       ? "Microsoft"
       : "Chrome";
 
-export const WEBSITE_RESOURCE_ORIGINS = ["http://*/*", "https://*/*"];
+const WEBSITE_RESOURCE_ORIGINS = ["http://*/*", "https://*/*"];
+
+export function websiteResourcePermissions(address: string) {
+  // Safari can allow the current site while leaving other websites set to Ask.
+  return {
+    origins: isSafari
+      ? [hostPermissionPattern(address)]
+      : WEBSITE_RESOURCE_ORIGINS,
+  };
+}
 
 // Safari match patterns cover a host across ports and reject explicit ports.
 // Keep the full endpoint URL (including its port) for the network request.

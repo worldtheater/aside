@@ -9,7 +9,7 @@ import {
 import {
   faviconUrl,
   requiresDirectPermissionRequest,
-  WEBSITE_RESOURCE_ORIGINS,
+  websiteResourcePermissions,
 } from "./browser.js";
 import { storageChanges } from "./extension-storage.js";
 import { button, icon, languageControl } from "./ui.js";
@@ -201,7 +201,7 @@ async function cycleLights() {
     if (
       requiresDirectPermissionRequest &&
       lights !== "off" &&
-      !(await chrome.permissions.request({ origins: WEBSITE_RESOURCE_ORIGINS }))
+      !(await chrome.permissions.request(websiteResourcePermissions(tab.url!)))
     )
       throw new ModelError("lightsPermissionRequired");
     data.website = await request("website.update", {
@@ -214,7 +214,7 @@ async function cycleLights() {
       "permissionRequired",
       "lightsPermissionRequired",
     ].includes(error.code)
-      ? C.real.lightsPermissionNeeded
+      ? C.real.lightsPermissionNotice
       : C.real.errors[error.code as keyof typeof C.real.errors] ||
         error.message;
   } finally {
