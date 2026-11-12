@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const { feedback } = require("../website/links.json");
 module.exports = async ({ page, context, artifacts, nav, op, choose }) => {
   const stored = await page.evaluate(() =>
     chrome.storage.local.get(["settings", "collection", "daily"]),
@@ -76,10 +77,6 @@ module.exports = async ({ page, context, artifacts, nav, op, choose }) => {
     assert(
       (await page.locator(".help-version").textContent()).includes(version),
     );
-    assert.equal(
-      await page.locator('.help-links a[href$="/issues"]').getAttribute("href"),
-      "https://github.com/worldtheater/aside/issues",
-    );
     assert.equal(await page.locator(".help-credits li").count(), 3);
     assert(
       (await page.locator(".help-credits").textContent()).includes(
@@ -103,16 +100,28 @@ module.exports = async ({ page, context, artifacts, nav, op, choose }) => {
       fullPage: true,
       animations: "disabled",
     });
-    const helpLabels = await page.evaluate(async () => {
+    const helpCopy = await page.evaluate(async () => {
       const { messages } = await import("./copy.js");
       return Object.entries(messages).map(([locale, copy]) => [
         locale,
         copy.nav.help,
+        copy.about.feedback,
       ]);
     });
-    for (const [locale, label] of helpLabels) {
+    for (const [locale, label, feedbackLabel] of helpCopy) {
       await choose("#ui-locale", locale);
       assert.equal(await page.locator("h1").textContent(), label);
+      const feedbackLink = page
+        .locator(".help-links")
+        .getByRole("link", { name: feedbackLabel, exact: true });
+      const formLanguage = ["zh-CN", "zh-TW"].includes(locale) ? "zh" : "en";
+      assert(await feedbackLink.isVisible(), `${locale} feedback link`);
+      assert.equal(
+        await feedbackLink.getAttribute("href"),
+        feedback[formLanguage],
+        `${locale} feedback form`,
+      );
+      assert.equal(await feedbackLink.getAttribute("target"), "_blank");
     }
     await choose("#ui-locale", "ru");
     await page.setViewportSize({ width: 390, height: 844 });

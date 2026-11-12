@@ -224,13 +224,18 @@ module.exports = async ({
       await page.locator("[data-language=targetLanguage]").inputValue(),
       "interface",
     );
-    const editTranslation = () =>
-      page.locator('[data-op="edit-action"][data-id="translate"]').click();
-    await choose("[data-language=targetLanguage]", "ja");
-    await op("save").click();
+    const translationRow = page.locator(
+      '[data-op="edit-action"][data-id="translate"]',
+    );
+    const editTranslation = () => translationRow.click();
+    const saveTargetLanguage = async (value) => {
+      await choose("[data-language=targetLanguage]", value);
+      await op("save").click();
+      await translationRow.waitFor();
+    };
+    await saveTargetLanguage("ja");
     await editTranslation();
-    await choose("[data-language=targetLanguage]", "interface");
-    await op("save").click();
+    await saveTargetLanguage("interface");
     assert.equal(
       (await snapshot()).actions.find((a) => a.id === "translate")
         .targetLanguage,
@@ -251,8 +256,7 @@ module.exports = async ({
       "Same resolved translation target reuses cache",
     );
     await editTranslation();
-    await choose("[data-language=targetLanguage]", "fr");
-    await op("save").click();
+    await saveTargetLanguage("fr");
     await language("zh-CN");
     await run("translate");
     assert(wire().includes("into French (fr)."));
