@@ -22,9 +22,9 @@ An AI reading assistant for Chrome, Microsoft Edge, and Firefox. Translate pages
 
 | Browser | Minimum desktop version | Installation |
 | --- | --- | --- |
-| Google Chrome | 120 | [Chrome Web Store](https://chromewebstore.google.com/detail/aside/fpepddfodhahbemmlphncnaifledggcf) or [manual installation](#manual-installation-chrome) — version 0.1.8 available |
-| Microsoft Edge | 120 | [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/aside/chkehhllhepnnfofjkdbpkgdfmekggnp) or [manual installation](#manual-installation-edge) — version 0.1.8 available |
-| Firefox | 147 | [Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/aside-ai/) — version 0.1.8 available; [manual installation](#manual-installation-firefox) for temporary testing |
+| Google Chrome | 120 | [Chrome Web Store](https://chromewebstore.google.com/detail/aside/fpepddfodhahbemmlphncnaifledggcf) or [manual installation](#manual-installation-chrome) — version 0.1.9 available |
+| Microsoft Edge | 120 | [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/aside/chkehhllhepnnfofjkdbpkgdfmekggnp) or [manual installation](#manual-installation-edge) — version 0.1.9 available |
+| Firefox | 147 | [Mozilla Add-ons](https://addons.mozilla.org/en-US/firefox/addon/aside-ai/) — version 0.1.9 available; [manual installation](#manual-installation-firefox) for temporary testing |
 | Safari for macOS | 26 | [Local development preview](docs/SAFARI.md) — requires Xcode; no cross-device sync |
 
 Microsoft translation is selected by default and needs no API key or model setup. For AI features, add a model under **Settings → Model connections**. Open a regular HTTP/HTTPS page to use the selection toolbar, floating menu, or extension popup.
@@ -33,7 +33,7 @@ Microsoft translation is selected by default and needs no API key or model setup
 
 No Node.js is required for a packaged release.
 
-1. [Download Aside 0.1.8 for Chrome](https://github.com/worldtheater/aside/releases/download/v0.1.8/aside-0.1.8.zip) from GitHub Releases. Use the extension ZIP, not the automatically generated “Source code” archive.
+1. [Download Aside 0.1.9 for Chrome](https://github.com/worldtheater/aside/releases/download/v0.1.9/aside-0.1.9.zip) from GitHub Releases. Use the extension ZIP, not the automatically generated “Source code” archive.
 2. Extract the ZIP to a permanent folder.
 3. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the extracted folder containing `manifest.json`.
 
@@ -41,7 +41,7 @@ Keep the extracted folder in place. To update, replace its contents and reload t
 
 ### Manual installation (Edge)
 
-1. [Download Aside 0.1.8 for Edge](https://github.com/worldtheater/aside/releases/download/v0.1.8/aside-0.1.8-edge.zip).
+1. [Download Aside 0.1.9 for Edge](https://github.com/worldtheater/aside/releases/download/v0.1.9/aside-0.1.9-edge.zip).
 2. Extract the ZIP to a permanent folder.
 3. Open `edge://extensions`, enable **Developer mode**, click **Load unpacked**, and select the extracted folder containing `manifest.json`.
 
@@ -49,7 +49,7 @@ Keep the extracted folder in place. To update, replace its contents and reload t
 
 ### Manual installation (Firefox)
 
-1. [Download Aside 0.1.8 for Firefox](https://github.com/worldtheater/aside/releases/download/v0.1.8/aside-0.1.8-firefox.zip). Choose this extension package, not the `firefox-source.zip` review archive.
+1. [Download Aside 0.1.9 for Firefox](https://github.com/worldtheater/aside/releases/download/v0.1.9/aside-0.1.9-firefox.zip). Choose this extension package, not the `firefox-source.zip` review archive.
 2. Extract the ZIP to a folder.
 3. Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `manifest.json` in the extracted folder.
 
